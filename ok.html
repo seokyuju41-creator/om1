@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gomoku (오목) — 실행 가능한 HTML 파일</title>
+  <style>
+    :root{--board-size:600px;--cells:15}
+    body{font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px;background:#f6f6f8;color:#111}
+    h1{font-size:18px;margin:0}
+    #controls{display:flex;gap:8px;align-items:center}
+    button{padding:8px 12px;border-radius:8px;border:1px solid #ccc;background:white;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    #board-wrap{width:var(--board-size);height:var(--board-size);position:relative}
+    canvas{width:100%;height:100%;background:#f0d9b5;display:block;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,0.08)}
+    #status{min-width:220px}
+    .small{font-size:12px;color:#555}
+    footer{font-size:12px;color:#666}
+  </style>
+</head>
+<body>
+  <h1>오목 (Gomoku) — 브라우저에서 바로 실행</h1>
+  <div id="controls">
+    <div id="status">흑의 차례</div>
+    <button id="restart">다시 시작</button>
+    <button id="undo">한 수 되돌리기</button>
+    <div class="small">클릭해서 돌 놓기 · 15x15 · 흑 선공</div>
+  </div>
+
+  <div id="board-wrap">
+    <canvas id="board" width="600" height="600"></canvas>
+  </div>
+
+  <footer class="small">파일로 저장하고 열면 실행됩니다. (예: 파일 저장 → 브라우저에서 파일 경로를 주소창에 붙여넣기)</footer>
+
+<script>
+(function(){
+  const SIZE = 15;
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width; const H = canvas.height;
+  const cell = W / (SIZE-1); // grid spacing
+  const R = cell*0.42;
+  let board = Array.from({length:SIZE}, ()=>Array(SIZE).fill(0));
+  let current = 1; // 1 black, 2 white
+  let history = [];
+  let gameOver = false;
+
+  const statusEl = document.getElementById('status');
+  const restartBtn = document.getElementById('restart');
+  const undoBtn = document.getElementById('undo');
+
+  function drawBoard(){
+    // background
+    ctx.fillStyle = '#f0d9b5'; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle = '#333'; ctx.lineWidth = 1;
+    // grid
+    for(let i=0;i<SIZE;i++){
+      const coord = i*cell;
+      ctx.beginPath(); ctx.moveTo(coord,0); ctx.lineTo(coord,H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0,coord); ctx.lineTo(W,coord); ctx.stroke();
+    }
+    // star points (for 15x15 typical locations 3,7,11)
+    const stars = [3,7,11];
+    ctx.fillStyle = '#333';
+    for(let r of stars){ for(let c of stars){ ctx.beginPath(); ctx.arc(c*cell, r*cell, 4,0,Math.PI*2); ctx.fill(); }}
+
+    // stones
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        const v = board[r][c];
+        if(v!==0) drawStone(r,c,v);
+      }
+    }
+  }
+
+  function drawStone(r,c,player){
+    const x = c*cell, y = r*cell;
+    const grad = ctx.createRadialGradient(x-R*0.4, y-R*0.6, R*0.1, x, y, R);
+    if(player===1){ // black
+      grad.addColorStop(0,'#666'); grad.addColorStop(1,'#000');
+    } else {
+      grad.addColorStop(0,'#fff'); grad.addColorStop(1,'#ddd');
+    }
+    ctx.beginPath(); ctx.fillStyle = grad; ctx.arc(x,y,R,0,Math.PI*2); ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = '#00000033'; ctx.stroke();
+  }
+
+  function coordFromEvent(e){
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (canvas.width/rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height/rect.height);
+    const c = Math.round(x / cell); const r = Math.round(y / cell);
+    return {r,c};
+  }
+
+  function place(r,c){
+    if(gameOver) return;
+    if(r<0||r>=SIZE||c<0||c>=SIZE) return;
+    if(board[r][c]!==0) return;
+    board[r][c] = current;
+    history.push({r,c,player:current});
+    drawBoard();
+    if(checkWin(r,c)){
+      gameOver = true;
+      statusEl.textContent = (current===1? '흑 승리! 🎉' : '백 승리! 🎉');
+      setTimeout(()=>alert(statusEl.textContent),50);
+      return;
+    }
+    current = current===1?2:1;
+    statusEl.textContent = current===1? '흑의 차례' : '백의 차례';
+  }
+
+  function checkWin(r,c){
+    const player = board[r][c];
+    const dirs = [[1,0],[0,1],[1,1],[1,-1]];
+    for(const [dr,dc] of dirs){
+      let cnt = 1;
+      let rr = r+dr, cc = c+dc;
+      while(rr>=0 && rr<SIZE && cc>=0 && cc<SIZE && board[rr][cc]===player){cnt++; rr+=dr; cc+=dc}
+      rr = r-dr; cc = c-dc;
+      while(rr>=0 && rr<SIZE && cc>=0 && cc<SIZE && board[rr][cc]===player){cnt++; rr-=dr; cc-=dc}
+      if(cnt>=5) return true;
+    }
+    return false;
+  }
+
+  canvas.addEventListener('click', function(e){
+    const {r,c} = coordFromEvent(e);
+    place(r,c);
+  });
+
+  restartBtn.addEventListener('click', function(){
+    if(confirm('새 게임을 시작하겠습니까?')){
+      board = Array.from({length:SIZE},()=>Array(SIZE).fill(0));
+      history = [];
+      current = 1; gameOver = false; statusEl.textContent='흑의 차례'; drawBoard();
+    }
+  });
+
+  undoBtn.addEventListener('click', function(){
+    if(history.length===0) return; if(gameOver) gameOver=false;
+    const last = history.pop(); board[last.r][last.c]=0; current = last.player; statusEl.textContent = current===1? '흑의 차례' : '백의 차례'; drawBoard();
+  });
+
+  // support touch (tap)
+  canvas.addEventListener('touchstart', function(e){ e.preventDefault(); const t = e.touches[0]; const rect = canvas.getBoundingClientRect(); const fakeEvent = {clientX:t.clientX, clientY:t.clientY}; const {r,c} = coordFromEvent(fakeEvent); place(r,c); });
+
+  // initial draw
+  drawBoard();
+
+  // expose simple API for advanced users
+  window.__gomoku_get_board = ()=>board;
+
+})();
+</script>
+</body>
+</html>
